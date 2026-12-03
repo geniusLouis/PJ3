@@ -43,3 +43,35 @@ python code/prepare_splits.py
 | 12 月 21 日 | 郑周锐 | 第 5 章预测与 PJ2 基线 | `compare_results.py`。汇总四条方法在两套数据的表现，比较逐类结果和典型错例，说明预训练与训练预算差异 | 6 方法比较 |
 
 每位成员提交自己的脚本、可复现命令和对应章节。大体积 checkpoint 放本地或通过组内渠道交接，同时在 Git 记录配置与文件名。按顺序从最新主分支接力，一次由一人编辑 `report/Project3-2-2.docx`。12 月 22 日做全组复核，报告中的已有函数须说明工作原理。
+
+## 第 1 章数据接口
+
+完成解包后，在仓库根目录运行：
+
+```bash
+python code/audit_data.py
+# 另存两套课程图的样本预览到本地 runs/ 目录
+python code/audit_data.py --preview-dir runs/chapter1-preview
+```
+
+审计重新解码全部清单图像、校验 PJ2 原测试集及其顺序，检查训练和验证的并集、逐类数量、解码尺寸、跨集合完全一致像素及首批张量。结果位于 `results/data_audit/`。像素审计按应用 EXIF 方向后的 RGB 和宽高计算 SHA-256，能复核完全相同的解码结果。主实验保留课程指定测试划分。
+
+后续训练脚本放在 `code/`，可直接导入以下接口：
+
+```python
+import torch
+from dataset import build_dataloaders
+
+torch.manual_seed(42)
+loaders, class_names = build_dataloaders(
+    "food101", batch_size=32, num_workers=0, seed=42, splits=("train", "val"),
+)
+images, targets, sample_ids = next(iter(loaders["train"]))
+num_classes = len(class_names)
+```
+
+- 数据集参数为 `food101` 或 `imagenette`。按标签清单的 `label_id` 解释 `class_names`，混淆矩阵和预测导出沿用这一映射。评估入口可传 `splits=("test",)`，验证和测试按清单顺序返回样本。
+- `images` 的形状为 `(B, 3, 224, 224)`，默认 float32；`targets` 为形状 `(B,)` 的 int64 类别索引；`sample_ids` 与批次一一对应，用于复核测试覆盖和对齐 PJ2 结果。
+- 训练采用随机面积裁剪与水平翻转；验证和测试采用短边缩放至 256 再中心裁剪 224。三个集合均按固定的 ImageNet RGB 均值和标准差归一化。同一预处理用于两种深度路线。
+- 加载器用各自的 `torch.Generator` 初始化采样及 worker；`num_workers=0` 时训练变换使用主进程的 PyTorch 随机数，请在程序入口调用 `torch.manual_seed(seed)`。重现实验需同时记录种子、设备与 worker 数。默认 `drop_last=False`，验证与测试包含尾批。
+- 如在 CUDA 环境加载输入，可按设备设置 `pin_memory=True`。macOS 下启用多 worker 时，请把训练程序入口放进 `if __name__ == "__main__":`。
