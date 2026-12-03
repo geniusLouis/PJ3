@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+.DS_Store
+~$*.docx
+data/raw/
+*.tgz
+*.tar.gz
+*.pt
+*.pth
+runs/
