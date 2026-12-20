@@ -99,3 +99,30 @@ model = build_model(len(class_names), pretrained=False, freeze_backbone=False)
 model.load_state_dict(checkpoint["model_state_dict"], strict=True)
 model.to(device).eval()
 ```
+
+## 第 4 章迁移学习与权重交接
+
+安装仓库依赖并按第 1 章准备原图，在仓库根目录执行以下命令。默认按 Food-101、Imagenette 的顺序分别训练，也可追加 `--dataset food101` 或 `--dataset imagenette` 运行一套。复用 PJ2 时追加 `--raw-root "PJ2 项目中的 code/data/raw 目录"`。若当前训练环境未安装 `matplotlib`，可追加 `--no-plot`，再使用带 `matplotlib` 的 Python 运行 `--plot-only` 生成曲线图。
+
+```bash
+python code/train_transfer.py --device cpu --epochs 10 --workers 4 --threads 8
+# 若训练环境有 CUDA 且支持 BF16，可改为 --device cuda
+# 单独重绘曲线（仅需 matplotlib）：
+python code/train_transfer.py --plot-only
+```
+
+- 沿用第 1 章固定训练、验证划分与图像变换，以及第 3 章训练预算与选模规则：种子 42、批量 64、10 轮、交叉熵损失、AdamW（初始学习率 0.001，权重衰减 0.01）、余弦退火（`T_max=10`，最低学习率 0.00001），按验证 Macro-F1 严格升高选模（平分取最早轮次）。
+- 第 2 章模型工厂加载 `ResNet18_Weights.IMAGENET1K_V1` 权重并冻结全部骨干参数（11,176,512 个参数），仅向 AdamW 传入新建线性分类头参数（Food-101 为 3,078，Imagenette 为 5,130）。训练前、每轮 `eval -> train` 切换后及训练结束时均显式核查：20 个 `BatchNorm2d` 层全部保持 `eval` 模式，60 个骨干参数张量均无梯度且逐位不变，60 个骨干缓冲区（含运行均值/方差）逐位不变，线性头权重与偏置均正常更新。
+- 实测在无 GPU 的 Linux 环境（CPU FP32，8 线程，PyTorch 2.8.0+cu128，torchvision 0.23.0+cu128）完成。`results/transfer/{dataset}/` 下的 `history.csv` 记录逐轮学习率、损失、准确率、Macro-F1 与耗时，`curves.png` 为训练与验证曲线，`summary.json` 记录完整配置、`integrity_check` 核查结果、选中轮次、checkpoint 文件名及 SHA-256。
+- 交接文件为 `runs/food101_transfer_best.pt` 与 `runs/imagenette_transfer_best.pt`（本地保存，不入 Git）。第 5 章收到文件后，核对相应摘要的 SHA-256，再在 `code/` 下离线恢复（`pretrained=False, freeze_backbone=True`）并加载权重：
+
+```python
+import torch
+from models import build_model
+
+checkpoint = torch.load(path, map_location="cpu", weights_only=True)
+assert tuple(checkpoint["class_names"]) == tuple(class_names)
+model = build_model(len(class_names), pretrained=False, freeze_backbone=True)
+model.load_state_dict(checkpoint["model_state_dict"], strict=True)
+model.to(device).eval()
+```
