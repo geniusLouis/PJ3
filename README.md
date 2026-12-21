@@ -126,3 +126,68 @@ model = build_model(len(class_names), pretrained=False, freeze_backbone=True)
 model.load_state_dict(checkpoint["model_state_dict"], strict=True)
 model.to(device).eval()
 ```
+
+## 第 5 章统一测试评估
+
+第 5 章使用 2026-12-20 在本机独立重训的四份 ResNet-18 权重。第 3、4 章的原始日志不变。本次调用两章原有的 train 函数，采用同一划分、种子 42、批量 64、10 轮和验证 Macro-F1 选模，在 CPU 上用 FP32 运行。第 3 章原训练使用 GPU BF16。两次端到端训练的验证分数有差别，两套迁移实验的 10 轮验证 Macro-F1 均与原记录一致。早先四层 CNN 的补充结果不计入第 5 章。
+
+本次报告对应的结果在 `results/reproduction/`。两个 `*_paired.csv` 文件分别按 sample_id 对齐 HSV、SIFT 词袋、端到端及冻结迁移的预测。交接时使用 `evaluation/summary.csv` 中的测试分数，各模型的 `history.csv` 只含训练与验证记录。权重留在本机 `runs/repro_20261220_203333/runs/`，不提交 Git。原组检查点交接后请另行评估，勿覆盖本次独立重训的记录。
+
+### 本机已安装环境
+
+以下命令从仓库根目录执行。复核时无需重装或重训。离线环境为 Python 3.12.16、torch 2.8.0+cpu 和 torchvision 0.23.0+cpu，预训练初始权重存放在此机器的项目工作目录中。
+
+```powershell
+$python = "..\.work\venv\Scripts\python.exe"
+$env:TORCH_HOME = (Resolve-Path "..\.work\torch").Path
+$raw = "..\..\PJ2\PJ2-Image-Classification\code\data\raw"
+$base = "runs/repro_20261220_203333"
+& $python code/evaluate.py --raw-root $raw --base $base --device cpu
+& $python code/chapter5.py --base $base
+# 独立核对四份检查点、逐图预测和混淆矩阵，并与 PJ2 预测配对
+& $python code/verify_reproduction.py --base $base --pj2-results "..\..\PJ2\PJ2-Image-Classification\code\results"
+# 需要再次独立训练时，另行运行下面这条命令。使用新目录保存。
+# & $python code/reproduce.py --device cpu --threads 8 --workers 4 --raw-root $raw
+```
+
+### Windows 本地复现
+
+在包含本 README 的目录打开 PowerShell。每次选择下列一种模式。脚本优先使用本机的 PJ2 原图，也可通过 -RawRoot 指定原图根目录，或通过 -Python 指定 Python 3.12 可执行文件。首次运行需要联网安装依赖，重训还需要下载 ImageNet 初始权重。
+
+```powershell
+# 暂无原始权重时，独立训练、测试并生成报告副本
+.\run_chapter5.ps1 -Mode Reproduce
+# 仅对随机初始化的训练批次比较 CPU 与可用的 Intel XPU
+.\run_chapter5.ps1 -Mode Benchmark
+# 已拿到四个原始权重时，用 CPU 评估并生成报告副本
+.\run_chapter5.ps1 -Mode Group
+```
+
+Reproduce 模式复用两份训练脚本的 train 函数，使用单独的 runs/repro_时间戳/ 文件夹保存训练日志、权重、测试结果和报告。内存中的同一组训练图片预热一批，再测三批前向、反向、优化器更新和指标统计。该小样本测速不含读取文件的时间，也不代表完整训练速度。如没有可用 XPU 或安装 XPU 版失败，可在命令后加 -Device cpu。仅有原始权重时不需要重新下载骨干参数。
+
+原组环境为 PyTorch 2.8.0、torchvision 0.23.0，端到端使用 CUDA BF16，迁移使用 CPU FP32。本地复现使用实际安装的依赖和 FP32，固定种子 42、训练批量 64、10 轮、4 个训练 worker 和 2 个验证 worker。两次结果应分开报告。具体版本见训练摘要，设备探测与测速见 benchmark.json。评估时直接加载原权重与重新训练得到权重对应不同的实验来源。
+
+### 手动评估与验证
+
+已安装依赖时可直接使用下面的命令。生成 Word 副本另需 python-docx。评估前检查权重哈希、选中轮次、类别顺序、划分和模型配置。缺失检查点会终止正式测试。
+
+```powershell
+$pj2 = "..\..\PJ2\PJ2-Image-Classification\code"
+$raw = "$pj2\data\raw"
+python code/evaluate.py --audit-only --raw-root $raw
+python code/check_evaluation.py --pj2-results "$pj2\results"
+python code/evaluate.py --raw-root $raw --device cpu
+python code/chapter5.py
+```
+
+results/evaluation/audit.json 记录本次数据核验当时的权重状态，pj2_check.csv 记录四组传统方法复算。使用组员原始权重评估后，结果将写入 results/evaluation/summary.csv。本次重训的结果见 results/reproduction/evaluation/summary.csv。各数据集的 scratch 与 transfer 目录分别包含 predictions.csv、per_class.csv、metrics.json、confusion_counts.csv、confusion_row.csv、confusion.png 和 run.json。逐图文件使用 sample_id,y_true,y_pred，标签是与 PJ2 一致的类别名称。每组逐行比对原始编号、标签与顺序后才导出。报告副本名为 Project3-2-2-evaluated.docx，仅重建第 5 章，请确认训练来源与第 3、4 章一致后再合并。
+
+### 独立轻量 CNN 补充实验
+
+```powershell
+$env:OPENBLAS_NUM_THREADS = "2"
+python code/supplement_cnn.py --raw-root $raw
+python code/check_evaluation.py --pj2-results "$pj2\results" --supplement runs/supplement
+```
+
+使用 Python 3.12、NumPy 2.3.5、CPU。对每套数据分别初始化，每轮在验证集选模，随后用最佳参数在原测试清单推理。参数存放在 runs/supplement/{dataset}/best.npz，逐图预测、训练记录、分类指标和矩阵见 results/supplement/。如要保留原补充权重，重跑时用 --out 指定新目录。这些补充结果仅用于早期验证流程。当前报告第 5 章仅使用 ResNet-18 的评估结果。
