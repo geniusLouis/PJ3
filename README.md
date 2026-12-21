@@ -146,6 +146,9 @@ $base = "runs/repro_20261220_203333"
 & $python code/chapter5.py --base $base
 # 独立核对四份检查点、逐图预测和混淆矩阵，并与 PJ2 预测配对
 & $python code/verify_reproduction.py --base $base --pj2-results "..\..\PJ2\PJ2-Image-Classification\code\results"
+# 四条路线配对比较，并按已提交的 results/reproduction 重建报告第 6 章
+& $python code/compare_results.py --base results/reproduction
+& $python code/chapter6.py --base results/reproduction
 # 需要再次独立训练时，另行运行下面这条命令。使用新目录保存。
 # & $python code/reproduce.py --device cpu --threads 8 --workers 4 --raw-root $raw
 ```
@@ -178,6 +181,8 @@ python code/evaluate.py --audit-only --raw-root $raw
 python code/check_evaluation.py --pj2-results "$pj2\results"
 python code/evaluate.py --raw-root $raw --device cpu
 python code/chapter5.py
+python code/compare_results.py --base results/reproduction
+python code/chapter6.py --base results/reproduction
 ```
 
 results/evaluation/audit.json 记录本次数据核验当时的权重状态，pj2_check.csv 记录四组传统方法复算。使用组员原始权重评估后，结果将写入 results/evaluation/summary.csv。本次重训的结果见 results/reproduction/evaluation/summary.csv。各数据集的 scratch 与 transfer 目录分别包含 predictions.csv、per_class.csv、metrics.json、confusion_counts.csv、confusion_row.csv、confusion.png 和 run.json。逐图文件使用 sample_id,y_true,y_pred，标签是与 PJ2 一致的类别名称。每组逐行比对原始编号、标签与顺序后才导出。报告副本名为 Project3-2-2-evaluated.docx，仅重建第 5 章，请确认训练来源与第 3、4 章一致后再合并。
@@ -191,3 +196,22 @@ python code/check_evaluation.py --pj2-results "$pj2\results" --supplement runs/s
 ```
 
 使用 Python 3.12、NumPy 2.3.5、CPU。对每套数据分别初始化，每轮在验证集选模，随后用最佳参数在原测试清单推理。参数存放在 runs/supplement/{dataset}/best.npz，逐图预测、训练记录、分类指标和矩阵见 results/supplement/。如要保留原补充权重，重跑时用 --out 指定新目录。这些补充结果仅用于早期验证流程。当前报告第 5 章仅使用 ResNet-18 的评估结果。
+
+## 第 6 章四条路线的比较与错例
+
+郑周锐负责 `compare_results.py` 和第 6 章。比较对象是 PJ2 的 HSV 颜色直方图、SIFT 视觉词袋，以及本报告第 3、4 章的随机初始化与冻结迁移 ResNet-18。四条路线共享 `data/*_split.csv` 中的官方测试行；Food-101 为 1,500 张，Imagenette 为 3,925 张。当前报告使用 `results/reproduction` 中第 5 章的预测，传统预测来自已核对的 PJ2 快照。
+
+在仓库根目录运行：
+
+```powershell
+python code/compare_results.py --base results/reproduction
+python code/chapter6.py --base results/reproduction
+```
+
+- `compare_results.py` 读取 `evaluation/*_paired.csv`，逐行核对 `sample_id`、真实标签和预测类别，再与 `results/pj2/` 的总体汇总及第 5 章 `evaluation/summary.csv` 核对 Accuracy、Macro-F1 和正确数。它不重新读取原图，也不加载权重。
+- 输出默认写到 `results/reproduction/comparison/`：`summary.csv`（四条路线总体指标，含相对 SIFT 的差值）、`per_class.csv`（全部逐类精确率、召回率与 F1）、`pairwise.csv`（每对方法的互斥正确情况）、`confusions.csv`（全部非对角混淆计数）、`examples.csv`（按固定类别规则选出的代表例子）、`summary.json`、`metadata.json` 和 `overall_metrics.png`；另有两张可作为课堂材料的逐类 F1 柱状图。
+- 配对检查包含恒等式：仅 B 正确数减仅 A 正确数等于两种方法的正确数之差。总体与逐类指标由原始计数独立计算，不调用指标库。
+- `chapter6.py` 只重建报告最后一个一级标题之后的内容，先确认第 6 章是最后一章，再在临时文件中保存并用 python-docx 复核标题和占位符，最后才替换目标文件。默认原地更新 `report/Project3-2-2.docx`；用 `--out` 可另存副本，`--source` 可指定其他报告副本。
+- 报告第 6 章的图表来自上述 CSV/JSON 和 `overall_metrics.png`。原组权重和原图不随仓库公开；若改用其他评估根目录，先准备好对应的 `evaluation/*_paired.csv`，再用 `--base` 指向该目录。
+
+比较器需要 `matplotlib`，报告章节需要 `python-docx`，二者均已列入 `requirements.txt`。第 6 章当前数据以第 5 章的 `results/reproduction` 为准；如第 5 章重新评估，需同步重跑本节的比较和章节重建。
